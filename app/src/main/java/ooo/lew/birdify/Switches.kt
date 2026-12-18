@@ -24,6 +24,8 @@ object Switches {
     val OFF = setOf(
         // Grok: the nav tab and its badge, the bot in the side menu, and the
         // Imagine and download prompts on posts, media and the photo editor.
+        // X 12.52 removed the tab badge, sidebar bot and photo editor switches
+        // along with their code, and now draws the sidebar bot row always.
         "android_webview_grok_tab_enabled",
         "grok_android_tab_badge_enabled",
         "android_grok_bot_sidebar_enabled",
@@ -31,9 +33,20 @@ object Switches {
         "grok_android_download_grok_cta_enabled",
         "grok_android_imagine_create_your_own_enabled",
         "android_xlite_photo_editor_grok_imagine_enabled",
+        // From 12.52: Imagine's edit and make-video actions on post media and
+        // in the composer, Grok in the composer, the Imagine prompt on
+        // profiles, and Grok photo editing in the profile editor.
+        "grok_android_imagine_edit_image",
+        "grok_android_imagine_make_video",
+        "grok_mobile_post_composer_image_gen_enabled",
+        "grok_mobile_post_composer_is_enabled",
+        "grok_android_imagine_cta_profile_enabled",
+        "x_lite_profile_grok_edit_photo_enabled",
 
         // Programmatic ads X places itself through Google. They never pass
         // through the timeline item builder, so TimelineAds cannot see them.
+        // From 12.52 the first switch gates every surface on its own, and the
+        // per-surface ones are gone except the video tab's.
         "android_x_lite_ssp_ads_enabled",
         "ssp_ads_home_enabled",
         "ssp_ads_tweet_details",
@@ -48,16 +61,31 @@ object Switches {
         "premium_paywall_on_app_load_journey_enabled",
         "subscriptions_upsells_drawer_discount_enabled",
         "subscriptions_upsells_get_verified_drawer_card_enabled",
+        // From 12.52 the drawer's discount and offer pills, replacing the
+        // drawer discount switch above.
+        "subscriptions_upsells_get_verified_drawer_card_discount_enabled",
+        "subscriptions_upsells_get_verified_drawer_pill_enabled",
+        "subscriptions_upsells_drawer_offer_pill_enabled",
         "subscriptions_upsells_get_verified_profile",
         "subscriptions_upsells_get_verified_profile_card",
         "subscriptions_upsells_verified_profile_visitor_upsell_enabled",
         "subscriptions_upsell_visitor_verified_profile",
+        // Gone in 12.52; the analytics card now sits behind get_verified_profile.
         "subscriptions_upsells_analytics_profile_enabled",
         "subscriptions_upsells_bookmark_folders_enabled",
         "subscriptions_upsells_long_video_upload_composer_enabled",
         "subscriptions_upsells_articles_post_composer_promo_variant_enabled",
         "x_lite_quick_promote_enabled",
         "x_lite_quick_promote_nux_enabled",
+        // From 12.52: the header's offer variant, the 4K upload prompt in the
+        // composer, the Highlights and dismiss-ad prompts in a post's menu, and
+        // the drawer's display settings prompt. The header's cadence switch is
+        // left alone: it caps how often the pill shows, so false would lift it.
+        "subscriptions_upsells_premium_home_nav_offer_enabled",
+        "subscriptions_upsells_4k_video_upload_composer_enabled",
+        "subscriptions_upsells_highlights_enabled",
+        "x_lite_dismiss_ad_premium_upsell_enabled",
+        "subscriptions_upsells_quick_display_settings",
 
         // The launch reveal: X draws its own X logo over the splash screen and
         // zooms it open, covering the overlay's bird. X copies these into its

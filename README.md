@@ -173,17 +173,22 @@ false makes X behave as if the server had never turned the feature on:
 
 - **Grok:** the nav tab and its badge, the Grok bot in the side menu, and the
   Imagine and "Download Grok" prompts on posts, media and the photo editor.
-  Grok's translations are left alone.
+  Also Imagine's edit and make-video actions, Grok in the composer, and Grok
+  photo editing on profiles. Grok's translations are left alone. From X 12.52.0 the tab badge, the bot
+  switch and the photo editor's Imagine entry are gone; see Known gaps.
 - **Programmatic ads:** the Google-served ads X places on the home timeline,
   under posts, in the video tab, on profiles and in Spotlight. X adds these
   itself, so they never reach the timeline item builder that `TimelineAds.kt`
   hooks.
 - **Premium upsells:** the header's Upgrade pill, the paywall on launch, the
-  drawer and profile cards, the composer prompts, and "Boost this post".
+  drawer's cards, discount and offer pills, the profile cards, the composer
+  prompts (including 4K uploads), the Highlights and dismiss-ad prompts in a
+  post's menu, and "Boost this post".
 
 `resync.sh` reads the table from `Switches.kt` and checks that each key still
 exists in X. A missing key is a warning rather than a failure, since X retires
-experiments often. The module log names each switch the first time it is
+experiments often. Retired keys stay in the table for older X builds, and a
+comment beside each replacement names the build it arrived in. The module log names each switch the first time it is
 answered.
 
 To find candidates, turn on `SwitchLog.kt` by creating its flag file, then
@@ -318,7 +323,10 @@ vector to borrow.
   not be installed.
 - The post detail screen still has a Grok button in its top bar, and the side
   menu still has "Get Grok". X draws both unconditionally, with no flag or
-  switch to clear.
+  switch to clear. From X 12.52.0 the side menu's Grok bot row (labelled "Try
+  Grok bot", "Automate work" and so on) is also drawn unconditionally: its
+  switch was removed, and the remaining ones only pick its label and where a
+  tap goes.
 - Tested against X 12.52.0.
 
 While I'll try and stay on top of updates, please open an issue if I haven't updated yet.
