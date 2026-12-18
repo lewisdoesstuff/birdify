@@ -3,9 +3,6 @@ package ooo.lew.birdify
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import org.luckypray.dexkit.DexKitBridge
-import org.luckypray.dexkit.query.enums.UsingType
-import org.luckypray.dexkit.result.FieldData
-import org.luckypray.dexkit.result.FieldUsingType
 import org.luckypray.dexkit.result.MethodData
 import org.luckypray.dexkit.wrap.DexField
 import org.luckypray.dexkit.wrap.DexMethod
@@ -19,8 +16,8 @@ import java.util.Properties
  * Finds the obfuscated members birdify hooks in the running X build.
  *
  * R8 renames X's classes and members on most releases, so none of them are
- * named here. Each is found by something R8 leaves alone: a toString label, an
- * enum constant's name, or a signature made of unobfuscated types. DexKit
+ * named here. Each is found by something R8 leaves alone: a toString label
+ * or a signature made of unobfuscated types. DexKit
  * searches X's dex for these the first time a build runs, and the answers are
  * cached against the APK and the module, so later launches skip the search.
  *
@@ -37,11 +34,11 @@ object Targets {
     private const val CACHE = "birdify-targets.properties"
     private const val CACHE_KEY = "key"
 
-    /** The theme mapper, `(mode, darkVariant, systemIsDark) -> theme enum`. */
-    const val THEME_MAPPER = "themeMapper"
+    /** HorizonThemeColors' class, the palette most screens draw from. */
+    const val HORIZON_COLORS = "horizonColors"
 
-    /** The colour fields only the bars' dark palette reads, comma separated. */
-    const val DARK_SURFACES = "darkSurfaces"
+    /** XColors' class, the design-system palette behind the bars and sheets. */
+    const val X_COLORS = "xColors"
 
     /** The composable most X icons are drawn through. */
     const val ICON_COMPOSABLE = "iconComposable"
@@ -55,8 +52,12 @@ object Targets {
     /** TimelinePromotedMetadata's class. */
     const val PROMOTED = "promoted"
 
+    /** Lottie's KeyPath, which picks the layers a dynamic property reaches. */
+    const val LOTTIE_KEY_PATH = "lottieKeyPath"
+
     private val KEYS = listOf(
-        THEME_MAPPER, DARK_SURFACES, ICON_COMPOSABLE, AVAILABLE_POST, ITEM_BUILDER, PROMOTED,
+        HORIZON_COLORS, X_COLORS, ICON_COMPOSABLE, AVAILABLE_POST, ITEM_BUILDER, PROMOTED,
+        LOTTIE_KEY_PATH,
     )
 
     private var found: Map<String, String> = emptyMap()
@@ -129,12 +130,13 @@ object Targets {
                 ""
             }
         }
-        put(THEME_MAPPER) { themeMapper(bridge)?.descriptor }
-        put(DARK_SURFACES) { darkSurfaces(bridge)?.joinToString(",") { it.descriptor } }
+        put(HORIZON_COLORS) { toStringOf(bridge, "HorizonThemeColors(")?.className }
+        put(X_COLORS) { toStringOf(bridge, "XColors(")?.className }
         put(ICON_COMPOSABLE) { iconComposable(bridge)?.descriptor }
         put(AVAILABLE_POST) { toStringOf(bridge, "AvailablePost(")?.className }
         put(PROMOTED) { toStringOf(bridge, "TimelinePromotedMetadata(")?.className }
         put(ITEM_BUILDER) { itemBuilder(bridge)?.descriptor }
+        put(LOTTIE_KEY_PATH) { toStringOf(bridge, "KeyPath{keys=")?.className }
         return out
     }
 
@@ -209,58 +211,6 @@ object Targets {
         val unsafe = Class.forName("sun.misc.Unsafe")
         val instance = unsafe.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
         return unsafe.getMethod("allocateInstance", Class::class.java).invoke(instance, cls)!!
-    }
-
-    /**
-     * The function choosing X's theme enum. The enum keeps its constants' names,
-     * and the mapper is the one method taking two values and a boolean that
-     * returns it and reads LIGHTS_OUT.
-     */
-    private fun themeMapper(bridge: DexKitBridge): MethodData? {
-        val theme = single(
-            "theme enum",
-            bridge.findClass {
-                matcher {
-                    superClass("java.lang.Enum")
-                    addFieldForName("STANDARD")
-                    addFieldForName("DIM")
-                    addFieldForName("LIGHTS_OUT")
-                }
-            },
-        ) ?: return null
-        return single(
-            "theme mapper",
-            bridge.findMethod {
-                matcher {
-                    returnType(theme.name)
-                    paramTypes(null, null, "boolean")
-                    addUsingField("${theme.descriptor}->LIGHTS_OUT:${theme.descriptor}", UsingType.Read)
-                }
-            },
-        )
-    }
-
-    /**
-     * The static colours the bars' palette (XColors) reads while building its
-     * dark instance, kept only where that is their sole reader, so changing one
-     * cannot reach anything else.
-     */
-    private fun darkSurfaces(bridge: DexKitBridge): List<FieldData>? {
-        val palette = toStringOf(bridge, "XColors(") ?: return null
-        val init = single(
-            "XColors static initialiser",
-            palette.declaredClass!!.methods.filter { it.isStaticInitializer },
-        ) ?: return null
-        return init.usingFields
-            .filter { it.usingType == FieldUsingType.Read }
-            .map { it.field }
-            .filter {
-                it.typeName == "long" && Modifier.isStatic(it.modifiers) &&
-                    it.className != palette.className &&
-                    it.readers.all { reader -> reader.descriptor == init.descriptor }
-            }
-            .distinctBy { it.descriptor }
-            .ifEmpty { null }
     }
 
     /**

@@ -249,7 +249,7 @@ def trail():
         start.append((t, [round(100 * clamp(u - 0.45) if t <= LOOPED else 100 * lerp(0.55, 1.0, seg(t, LOOPED, HOME)), 2)]))
         opacity.append((t, [round(100 * (1 - seg(t, LOOPED, HOME + 6)), 1)]))
     return {
-        'ddd': 0, 'ind': 2, 'ty': 4, 'nm': 'Trail', 'sr': 1, 'ao': 0,
+        'ddd': 0, 'ind': 2, 'ty': 4, 'nm': 'Birdify Trail', 'sr': 1, 'ao': 0,
         'ks': {
             'o': animated(opacity, 0.5),
             'r': {'a': 0, 'k': 0}, 'p': {'a': 0, 'k': [0, 0]},
@@ -347,7 +347,7 @@ def build():
         if ks[k]['a'] == 0:
             ks[k]['k'] = ks[k]['k'][0]
     layer = {
-        'ddd': 0, 'ind': 1, 'ty': 4, 'nm': 'Bird', 'sr': 1, 'ks': ks, 'ao': 0,
+        'ddd': 0, 'ind': 1, 'ty': 4, 'nm': 'Birdify Bird', 'sr': 1, 'ks': ks, 'ao': 0,
         'shapes': [{
             'ty': 'gr', 'nm': 'Bird',
             'it': [

@@ -15,13 +15,21 @@ import ooo.lew.birdify.R
  * bundled bird keeps X's canvas, frame rate and frame ranges. Lottie reads the
  * json through openRawResource, which is where it is substituted.
  *
- * X recolours its own layers to the theme by layer name. The bird's layers
- * are named differently, so it keeps its own Twitter blue in light and dark.
+ * From X 12.52, X tints the whole animation to the theme's text colour, with a
+ * colour filter whose key path is "**", which reaches every layer. Lottie
+ * finds the layers a key path reaches by asking KeyPath whether it matches
+ * each layer's name, so the bird's layers carry a [LAYER_PREFIX] that KeyPath
+ * is made to refuse. The bird then keeps its own Twitter blue in light and
+ * dark, and every other animation in X is tinted as before. Targets finds
+ * KeyPath by its toString label.
  */
 object BirdRefresh {
 
     private const val LOG = "birdify"
     private const val NAME = "x_refresh_logo"
+
+    /** Starts the bird's layer names in bird_refresh.json; see gen.py. */
+    private const val LAYER_PREFIX = "Birdify "
 
     @Volatile
     private var moduleRes: Resources? = null
@@ -41,6 +49,38 @@ object BirdRefresh {
             XposedBridge.hookAllMethods(Resources::class.java, "openRawResource", rawHook)
         } catch (t: Throwable) {
             XposedBridge.log("$LOG: refresh logo unavailable: $t")
+        }
+        keepBlue()
+    }
+
+    private fun keepBlue() {
+        try {
+            val keyPath = Targets.type(Targets.LOTTIE_KEY_PATH) ?: run {
+                XposedBridge.log("$LOG: no Lottie KeyPath, the header bird takes the theme colour")
+                return
+            }
+            // matches, fullyResolvesTo and propagateToChildren, each taking a
+            // layer name and a depth in whichever order R8 left them: none may
+            // reach the bird.
+            val tests = keyPath.declaredMethods.filter {
+                it.returnType == Boolean::class.javaPrimitiveType &&
+                    it.parameterTypes.toSet() == setOf(String::class.java, Int::class.javaPrimitiveType)
+            }
+            if (tests.isEmpty()) {
+                XposedBridge.log("$LOG: ${keyPath.name} has no layer tests, the header bird takes the theme colour")
+                return
+            }
+            tests.forEach { XposedBridge.hookMethod(it, layerHook) }
+            XposedBridge.log("$LOG: header bird kept blue through ${tests.size} tests on ${keyPath.name}")
+        } catch (t: Throwable) {
+            XposedBridge.log("$LOG: header bird colour unavailable: $t")
+        }
+    }
+
+    private val layerHook = object : XC_MethodHook() {
+        override fun beforeHookedMethod(param: MethodHookParam) {
+            val layer = param.args.firstNotNullOfOrNull { it as? String } ?: return
+            if (layer.startsWith(LAYER_PREFIX)) param.result = false
         }
     }
 
