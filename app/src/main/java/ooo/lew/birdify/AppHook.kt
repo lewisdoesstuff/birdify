@@ -61,8 +61,7 @@ class AppHook {
         }
 
         Targets.resolve(lpparam)
-        DimTheme.hook()
-        DimSurfaces.hook()
+        DimPalettes.hook()
         BirdTint.hook()
         BirdRefresh.hook()
         Switches.hook(lpparam.classLoader)

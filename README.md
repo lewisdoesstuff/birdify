@@ -46,7 +46,7 @@ Birdify is two components bundled into one module:
 - **Xposed module** — a LSPosed module installed as a system app. It resolves X's
   icon resources by name and substitutes the bundled bird, serves an animated
   bird for the header logo, rewrites Post/Repost → Tweet/Retweet in the app's own
-  strings, switches the dark theme to dim, removes Grok's entry points, drops
+  strings, repaints the dark theme dim, removes Grok's entry points, drops
   ads, and turns off Premium upsells. The obfuscated members those hooks need are
   found on the device, so most X updates need no new release (see
   [Version support](#version-support)).
@@ -56,68 +56,60 @@ Birdify is two components bundled into one module:
 This is the part that breaks most often, so it is written down in full.
 
 X's settings offer only light and dark, and dark is the OLED black that used to
-be called lights out. The classic dim theme is still in the app, though. Two
-palettes are involved, and each needs its own fix.
+be called lights out. Up to 12.44, X still shipped the classic dim theme behind
+a `STANDARD` / `DIM` / `LIGHTS_OUT` enum, and birdify only had to select it.
+X 12.52 deleted it: the enum is down to `STANDARD` and `LIGHTS_OUT`, and no dim
+palette is left in the app. Birdify now repaints the dark palettes itself
+(`DimPalettes.kt`).
 
-### 1. The theme enum (`DimTheme.kt`)
+### The palettes
 
-X's Compose theme is chosen by an enum with three values, `STANDARD`, `DIM` and
-`LIGHTS_OUT`, and X still ships a complete dim palette for `DIM` (`#15202B`
-background, `#38444D` divider and so on). One small function maps the user's
-setting onto that enum, `(mode, darkVariant, systemIsDark) -> enum`. It returns
-`LIGHTS_OUT` for both dark variants, so `DIM` is never selected.
+X's Compose UI takes its colours from two palettes. Each is a data class with
+one light instance and one dark instance:
 
-`DimTheme.kt` hooks that function and turns a `LIGHTS_OUT` result into `DIM`, so
-the timeline and most of the app draw dim with X's own colours. The enum's
-constants keep their names through R8, which is how the enum is found: it is
-the one enum with `STANDARD`, `DIM` and `LIGHTS_OUT`. The mapper is then the one
-method taking two values and a boolean that returns it and reads `LIGHTS_OUT`.
+- **`HorizonThemeColors`**: the timeline, posts, menus and most screens.
+- **`XColors`**: the design-system surfaces, such as the app bar, bottom nav
+  and sheets.
 
-### 2. The bars' palette (`DimSurfaces.kt`)
+Both classes print their names in `toString`, which is how they are found, and
+both carry an `isLight` flag, their only boolean field. `DimPalettes.kt` hooks
+their constructors. When a dark instance is built, it swaps each lights-out
+grey for its dim equivalent in place, before anything reads the instance:
 
-The app bar, status bar and bottom nav draw from a second, design-system
-palette (`XColors`). It has one light instance and one dark instance, chosen only
-by light versus dark, so the enum never reaches it and the bars stay lights out.
-Its dark backgrounds come from three static colour fields, and the dark instance
-is the only thing that reads them:
+| Lights out | Dim       | Used for                                      |
+| ---------- | --------- | --------------------------------------------- |
+| `#030303`  | `#15202B` | app and cell background, `backgroundPrimary`  |
+| `#141414`  | `#1C2C3C` | `backgroundSecondary`, `backgroundSheets`     |
+| `#262626`  | `#22303C` | `backgroundTertiary`                          |
+| `#242424`  | `#22303C` | the translucent glass behind the bars         |
+| `#121314`  | `#192734` | highlighted cell                              |
+| `#15181C`  | `#192734` | tombstone                                     |
+| `#2F3336`  | `#38444D` | divider, border, tertiary                     |
+| `#7C838A`  | `#8899A6` | secondary text                                |
 
-| `XColors` role      | X ships   | Birdify writes |
-| ------------------- | --------- | -------------- |
-| backgroundPrimary   | `#030303` | `#15202B`      |
-| backgroundSecondary | `#141414` | `#1C2C3C`      |
-| backgroundTertiary  | `#262626` | `#22303C`      |
+Alpha is kept, so translucent colours stay translucent. Colours outside the
+table, such as brand blue, text, scrims and `foregroundInverted`'s black, keep
+X's values. Light instances are never touched. The swap is idempotent, so a
+Kotlin `copy()` of an already dim instance comes out the same.
 
-`DimSurfaces.kt` swaps those fields when the package loads, before the dark
-instance is built. The palette is found by its `toString` label,
-`XColors(backgroundPrimary=…`, and the candidates are the static colour fields
-its initialiser reads that nothing else in X reads. Each grey is picked from
-those by the value X ships, and read back after writing. A grey that is missing
-or ambiguous is logged and left alone, so that bar stays lights out rather than
-something else being repainted.
+Compose packs an sRGB `Color` into a ULong with the ARGB in the high word and
+zero below it, so field values are `argb shl 32` rather than plain
+`0xAARRGGBB`. Colours in any other colour space set the low bits, and are left
+alone.
 
-Compose packs a `Color` into a ULong with the ARGB in the high word, so field
-values are `argb shl 32` rather than plain `0xAARRGGBB`.
+### Why this is safe now
 
-### Why not repaint the palette by value?
-
-Earlier versions did exactly that. They swapped dark greys on X's main palette
-class by field, and that approach falls apart on an update:
-
-- Most of the main palette's fields are shared across themes. In 12.41.0 the
-  `#0F1419` that birdify used to repaint is both the dark ramp's base and light
-  mode's text colour.
-- The other greys moved to fields that only debug screens read.
-- The old class name was reused by R8 for an unrelated class, so a check that
-  the class merely existed still passed.
-
-Selecting X's own `DIM` theme avoids all of this for the main UI. The bars'
-palette is the one place a field swap is still needed. It is only safe because
-it is limited to fields with exactly one reader, the bars' dark palette.
+Earlier versions repainted X's main palette by field and broke on updates,
+because the fields were shared between themes: in 12.41 the `#0F1419` birdify
+repainted was both the dark ramp's base and light mode's text colour. Here the
+unit is a whole palette instance that says it is dark, so nothing reaches
+light mode. A grey X changes simply stays lights out.
 
 ### Checking it on a device
 
-The module log should show `dim theme hook installed`, `dim surfaces applied
-3/3` and, with X set to dark, `lights out replaced with dim`.
+The module log should show `dim hook installed on HorizonThemeColors` and
+`... on XColors`. With X in dark, it should then show `dark HorizonThemeColors
+repainted dim` and `dark XColors repainted dim`.
 
 ## The bird's colour
 
@@ -153,8 +145,13 @@ the bird:
 - **Release:** it shrinks into a loop-the-loop, drawing a trail behind it, then
   flies back up onto its perch.
 
-X recolours its own layers by layer name, so the bird's layer is named
-differently and keeps its own Twitter blue.
+From 12.52, X tints the whole animation to the theme's text colour, using a
+Lottie colour filter whose key path is `**`, which reaches every layer. Lottie
+asks its `KeyPath` class whether a key path matches each layer's name.
+`BirdRefresh.kt` finds that class by its `toString` label, `KeyPath{keys=`, and
+makes its layer tests refuse names starting `Birdify `. The bird's layers are
+named `Birdify Bird` and `Birdify Trail`, so they keep their own Twitter blue,
+and every other animation in X is tinted as before.
 
 The JSON is generated by `tools/bird-refresh/gen.py` from the same path as
 `bird_blue.xml`. Edit the generator rather than the JSON:
@@ -316,16 +313,13 @@ vector to borrow.
 
 - Some screens hardcode lights out regardless of the theme setting, and stay
   black: the video tab, the Grok chat host and the payments cheque scanner.
-- One theme helper uses the system's dark setting when the theme is `DIM`. With
-  X set to dark while the phone is in light mode, parts of the UI may come out
-  light.
 - `ic_vector_x_circle` was removed in X 12.29.1, so the circular X badge keeps its
   original look. `ic_vector_x_card` belongs to a dynamic feature module that may
   not be installed.
 - The post detail screen still has a Grok button in its top bar, and the side
   menu still has "Get Grok". X draws both unconditionally, with no flag or
   switch to clear.
-- Tested against X 12.44.0.
+- Tested against X 12.52.0.
 
 While I'll try and stay on top of updates, please open an issue if I haven't updated yet.
 

@@ -245,7 +245,7 @@ label_owner() {
         "$DEXDUMP" -d "$dex" 2>/dev/null | awk -v label="$label" '
             /^ *#[0-9]+ *: \(in L/ { cls = $NF; sub(/^\(in /, "", cls); sub(/\)$/, "", cls) }
             index($0, "const-string") && index($0, "\"" label) { print cls; exit }
-        '
+        ' || true  # awk quitting at the match fails dexdump's pipe under pipefail
     done | head -1
 }
 
@@ -292,17 +292,11 @@ echo
 echo "Hook targets found on the device (Targets.kt)"
 index_members
 
-theme=$(awk '($2 == "STANDARD" || $2 == "DIM" || $2 == "LIGHTS_OUT") && $1 == $3 { n[$1]++ }
-    END { for (c in n) if (n[c] == 3) print c }' "$WORKDIR/members.txt")
-target "dim theme" "theme enum" "$theme"
-if [ -n "$theme" ]; then
-    mapper=$(members_matching "[^ ]+ [^ ]+ \(L[^;]+;L[^;]+;Z\)$(regex "$theme")" |
-        code_contains "${theme}.LIGHTS_OUT:")
-    target "dim theme" "theme mapper" "$mapper"
-fi
-
-palette=$(label_owner "XColors(")
-target "dim bars" "XColors" "$palette"
+for palette in HorizonThemeColors XColors; do
+    owner=$(label_owner "$palette(")
+    target "dim" "$palette" "$owner"
+    [ -n "$owner" ] && target "dim" "$palette isLight" "$(printed_field "$owner" isLight Z)"
+done
 
 icon=$(label_owner "Icon(drawableRes=")
 target "bird tint" "icon wrapper" "$icon"
@@ -310,6 +304,8 @@ if [ -n "$icon" ]; then
     target "bird tint" "icon composable" "$(members_matching "[^ ]+ [^ ]+ \($(regex "$icon")Ljava/lang/String;Landroidx/compose/ui/Modifier;JZLandroidx/compose/runtime/Composer;II\)V")"
     target "bird tint" "drawableRes" "$(printed_field "$icon" drawableRes I)"
 fi
+
+target "header bird" "Lottie KeyPath" "$(label_owner "KeyPath{keys=")"
 
 post=$(label_owner "AvailablePost(")
 target "grok button" "AvailablePost" "$post"
