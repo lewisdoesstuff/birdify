@@ -40,6 +40,8 @@ object Switches {
         "grok_android_imagine_make_video",
         "grok_mobile_post_composer_image_gen_enabled",
         "grok_mobile_post_composer_is_enabled",
+        // From 12.54: Grok meme reply in the composer.
+        "grok_mobile_post_composer_meme_reply_enabled",
         "grok_android_imagine_cta_profile_enabled",
         "x_lite_profile_grok_edit_photo_enabled",
 
@@ -62,12 +64,16 @@ object Switches {
         "subscriptions_upsells_drawer_discount_enabled",
         "subscriptions_upsells_get_verified_drawer_card_enabled",
         // From 12.52 the drawer's discount and offer pills, replacing the
-        // drawer discount switch above.
+        // drawer discount switch above. 12.54 renamed the card discount switch
+        // to drawer_discount_enabled and split profile discount prompts.
         "subscriptions_upsells_get_verified_drawer_card_discount_enabled",
+        "subscriptions_upsells_get_verified_drawer_discount_enabled",
         "subscriptions_upsells_get_verified_drawer_pill_enabled",
         "subscriptions_upsells_drawer_offer_pill_enabled",
         "subscriptions_upsells_get_verified_profile",
         "subscriptions_upsells_get_verified_profile_card",
+        "subscriptions_upsells_get_verified_profile_discount_own_enabled",
+        "subscriptions_upsells_get_verified_profile_discount_visitor_enabled",
         "subscriptions_upsells_verified_profile_visitor_upsell_enabled",
         "subscriptions_upsell_visitor_verified_profile",
         // Gone in 12.52; the analytics card now sits behind get_verified_profile.

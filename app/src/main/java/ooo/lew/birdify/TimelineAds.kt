@@ -10,13 +10,14 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Drops ads from timelines.
  *
- * X stores timeline entries locally and builds each displayed item from its
- * row through one function, which already returns null for rows it cannot
- * show. Every ad, whether a promoted post, a promoted account or an image ad,
- * carries promoted metadata, so returning null for any item that has some
- * removes the ad without leaving a gap.
+ * X builds each displayed timeline item either from a stored database row or,
+ * on the fast For You network-page path introduced in X 12.54, directly from a
+ * GraphQL fragment before writing to the database. Both builders already return
+ * null for rows they cannot show. Every ad, whether a promoted post, a promoted
+ * account or an image ad, carries promoted metadata, so returning null for any
+ * item that has some removes the ad without leaving a gap.
  *
- * Targets finds the function and the metadata class, since R8 renames them.
+ * Targets finds both builders and the metadata class, since R8 renames them.
  * Each new kind of item is logged once, which is how a card worth removing can
  * be identified from the device.
  */
@@ -34,14 +35,19 @@ object TimelineAds {
 
     fun hook() {
         try {
-            val builder = Targets.method(Targets.ITEM_BUILDER)
             promoted = Targets.type(Targets.PROMOTED)
-            if (builder == null || promoted == null) {
+            val builders = listOfNotNull(
+                Targets.method(Targets.ITEM_BUILDER),
+                Targets.method(Targets.NETWORK_ITEM_BUILDER),
+            )
+            if (builders.isEmpty() || promoted == null) {
                 XposedBridge.log("$LOG: timeline ads has no item builder, ads unchanged")
                 return
             }
-            XposedBridge.hookMethod(builder, itemHook)
-            XposedBridge.log("$LOG: timeline ads hook installed on ${builder.declaringClass.name}.${builder.name}")
+            for (builder in builders) {
+                XposedBridge.hookMethod(builder, itemHook)
+                XposedBridge.log("$LOG: timeline ads hook installed on ${builder.declaringClass.name}.${builder.name}")
+            }
         } catch (t: Throwable) {
             XposedBridge.log("$LOG: timeline ads unavailable: $t")
         }

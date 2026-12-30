@@ -71,9 +71,13 @@ one light instance and one dark instance:
 - **`XColors`**: the design-system surfaces, such as the app bar, bottom nav
   and sheets.
 
-Both classes print their names in `toString`, which is how they are found, and
-both carry an `isLight` flag, their only boolean field. `DimPalettes.kt` hooks
-their constructors. When a dark instance is built, it swaps each lights-out
+Both classes print their names in `toString`, which is how they are found.
+Where a palette carries an `isLight` boolean flag (`XColors`, and
+`HorizonThemeColors` before X 12.54), `DimPalettes.kt` checks it directly;
+where R8 drops `isLight` (`HorizonThemeColors` from X 12.54), it finds the
+palette's background colour field by printing (`appBackground` or
+`backgroundPrimary`) and checks whether that colour is dark. `DimPalettes.kt`
+hooks both constructors. When a dark instance is built, it swaps each lights-out
 grey for its dim equivalent in place, before anything reads the instance:
 
 | Lights out | Dim       | Used for                                      |
@@ -233,17 +237,21 @@ uses.
 
 ## Removing ads
 
-X stores timeline entries locally and builds each displayed item from its row
-through one function. That function already returns nothing for rows it cannot
-show. Every ad carries promoted metadata (`TimelinePromotedMetadata`), whether
-it is a promoted post, a promoted account or an image ad. `TimelineAds.kt`
-returns nothing for any item that has some, so ads are removed before they are
-laid out and leave no gap.
+X builds each displayed timeline item either from a stored database row or, on
+the fast For You network-page path introduced in X 12.54, directly from a
+GraphQL fragment before writing to the database. Both functions already return
+nothing for items they cannot show. Every ad carries promoted metadata
+(`TimelinePromotedMetadata`), whether it is a promoted post, a promoted account
+or an image ad. `TimelineAds.kt` hooks both builders and returns nothing for
+any item that has some, so ads are removed before they are laid out and leave
+no gap.
 
-R8 renames both the function and the metadata class. The metadata class is
-the one whose `toString` prints `TimelinePromotedMetadata(`. The function is
-the one taking a stored row and two `LinkedHashMap`s that constructs
-`UrtTimelinePost`, the class printing `UrtTimelinePost(`.
+R8 renames both builders and the metadata class. The metadata class is the one
+whose `toString` prints `TimelinePromotedMetadata(`. The stored-row builder is
+the function taking a row and two `LinkedHashMap`s that constructs
+`UrtTimelinePost` (the class printing `UrtTimelinePost(`), and the network
+builder is the function taking `(item, user, long, String, hostingModule)` that
+constructs `UrtTimelinePost`.
 
 The hook logs each new kind of timeline item once, by class and model name.
 That is how to identify any other card worth removing.
@@ -327,7 +335,7 @@ vector to borrow.
   Grok bot", "Automate work" and so on) is also drawn unconditionally: its
   switch was removed, and the remaining ones only pick its label and where a
   tap goes.
-- Tested against X 12.52.0.
+- Tested against X 12.54.3.
 
 While I'll try and stay on top of updates, please open an issue if I haven't updated yet.
 

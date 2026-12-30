@@ -292,10 +292,16 @@ echo
 echo "Hook targets found on the device (Targets.kt)"
 index_members
 
-for palette in HorizonThemeColors XColors; do
+for pair in HorizonThemeColors:appBackground XColors:backgroundPrimary; do
+    palette=${pair%%:*}
+    bg=${pair#*:}
     owner=$(label_owner "$palette(")
     target "dim" "$palette" "$owner"
-    [ -n "$owner" ] && target "dim" "$palette isLight" "$(printed_field "$owner" isLight Z)"
+    if [ -n "$owner" ]; then
+        detector=$(printed_field "$owner" isLight Z)
+        [ -n "$detector" ] || detector=$(printed_field "$owner" "$bg" J)
+        target "dim" "$palette light/dark" "$detector"
+    fi
 done
 
 icon=$(label_owner "Icon(drawableRes=")
@@ -318,6 +324,9 @@ if [ -n "$post" ]; then
     builder=$(members_matching '[^ ]+ [^ ]+ \(L[^;]+;Ljava/util/LinkedHashMap;Ljava/util/LinkedHashMap;L[^;]+;\).*' |
         code_contains "${post}.<init>")
     target "timeline ads" "item builder" "$builder"
+    net_builder=$(members_matching '[^ ]+ [^ ]+ \(L[^;]+;L[^;]+;JLjava/lang/String;L[^;]+;\).*' |
+        code_contains "${post}.<init>")
+    target "timeline ads" "network item builder" "$net_builder"
 fi
 
 echo

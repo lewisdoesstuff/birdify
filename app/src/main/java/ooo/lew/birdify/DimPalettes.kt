@@ -15,11 +15,15 @@ import java.lang.reflect.Modifier
  * HorizonThemeColors for the timeline and most screens, and XColors for the
  * design-system surfaces such as the app bar, bottom nav and sheets.
  *
- * Each palette says which instance it is in its isLight flag. Whenever a dark
- * one is built, its lights-out greys are swapped for the dim greys in place,
- * before anything reads it. Light instances are left alone, as is every colour
- * not in [dim], so brand colours, text and scrims keep X's values. The swap is
- * idempotent, so copies made from an already dim instance come out the same.
+ * Each palette has a light and a dark instance. Where a palette carries an
+ * isLight boolean flag (XColors, and HorizonThemeColors before X 12.54), that
+ * flag distinguishes them directly; where R8 strips it (HorizonThemeColors
+ * from X 12.54), its background colour field is found by printing and checked
+ * for darkness instead. Whenever a dark instance is built, its lights-out greys
+ * are swapped for the dim greys in place, before anything reads it. Light
+ * instances are left alone, as is every colour not in [dim], so brand colours,
+ * text and scrims keep X's values. The swap is idempotent, so copies made from
+ * an already dim instance come out the same.
  *
  * Targets finds both classes by their toString labels.
  */
@@ -39,49 +43,79 @@ object DimPalettes {
         0x7C838A to 0x8899A6, // secondary text
     )
 
-    private val keys = listOf(
-        Targets.HORIZON_COLORS to "HorizonThemeColors",
-        Targets.X_COLORS to "XColors",
+    private data class Spec(val key: String, val name: String, val backgroundLabel: String)
+
+    private val specs = listOf(
+        Spec(Targets.HORIZON_COLORS, "HorizonThemeColors", "appBackground"),
+        Spec(Targets.X_COLORS, "XColors", "backgroundPrimary"),
     )
 
     private val logged = mutableSetOf<String>()
 
     fun hook() {
-        for ((key, name) in keys) {
+        for (spec in specs) {
             try {
-                hook(key, name)
+                hook(spec)
             } catch (t: Throwable) {
-                XposedBridge.log("$LOG: dim unavailable for $name: $t")
+                XposedBridge.log("$LOG: dim unavailable for ${spec.name}: $t")
             }
         }
     }
 
-    private fun hook(key: String, name: String) {
-        val palette = Targets.type(key)
+    private fun hook(spec: Spec) {
+        val palette = Targets.type(spec.key)
         if (palette == null) {
-            XposedBridge.log("$LOG: dim has no $name, it stays lights out")
+            XposedBridge.log("$LOG: dim has no ${spec.name}, it stays lights out")
             return
         }
         val fields = palette.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-        val isLight = fields.singleOrNull { it.type == Boolean::class.javaPrimitiveType }
-        if (isLight == null) {
-            XposedBridge.log("$LOG: $name has no single isLight flag, it stays lights out")
-            return
-        }
+        val booleans = fields.filter { it.type == Boolean::class.javaPrimitiveType }
         val colours = fields.filter { it.type == Long::class.javaPrimitiveType }
-        (colours + isLight).forEach { it.isAccessible = true }
-        XposedBridge.hookAllConstructors(palette, Repaint(name, isLight, colours))
-        XposedBridge.log("$LOG: dim hook installed on $name (${palette.name}, ${colours.size} colours)")
+        colours.forEach { it.isAccessible = true }
+
+        val checkLight: (Any) -> Boolean = if (booleans.size == 1) {
+            val flag = booleans[0].apply { isAccessible = true }
+            val fn: (Any) -> Boolean = { instance -> flag.getBoolean(instance) }
+            fn
+        } else {
+            val detector = lazy { resolveLightDetector(palette, spec, booleans.isNotEmpty()) }
+            val fn: (Any) -> Boolean = { instance -> detector.value(instance) }
+            fn
+        }
+
+        XposedBridge.hookAllConstructors(palette, Repaint(spec.name, checkLight, colours))
+        XposedBridge.log("$LOG: dim hook installed on ${spec.name} (${palette.name}, ${colours.size} colours)")
+    }
+
+    private fun resolveLightDetector(
+        palette: Class<*>,
+        spec: Spec,
+        hasBooleans: Boolean,
+    ): (Any) -> Boolean {
+        if (hasBooleans) {
+            val isLight = Targets.printedField(palette, "isLight", Boolean::class.javaPrimitiveType!!)
+            if (isLight != null) {
+                XposedBridge.log("$LOG: dim reads ${palette.name}.${isLight.name} for ${spec.name}.isLight")
+                return { instance -> isLight.getBoolean(instance) }
+            }
+        }
+        val bg = Targets.printedField(palette, spec.backgroundLabel, Long::class.javaPrimitiveType!!)
+        if (bg != null) {
+            XposedBridge.log("$LOG: dim reads ${palette.name}.${bg.name} for ${spec.name}.${spec.backgroundLabel}")
+            return { instance -> isLightColor(bg.getLong(instance)) }
+        }
+        XposedBridge.log("$LOG: ${spec.name} has neither isLight nor ${spec.backgroundLabel}, it stays lights out")
+        return { true }
     }
 
     private class Repaint(
         private val name: String,
-        private val isLight: Field,
+        private val isLight: (Any) -> Boolean,
         private val colours: List<Field>,
     ) : XC_MethodHook() {
         override fun afterHookedMethod(param: MethodHookParam) {
             val palette = param.thisObject ?: return
-            if (isLight.getBoolean(palette)) return
+            if (isLight(palette)) return
             var swapped = 0
             for (field in colours) {
                 val replacement = dimmed(field.getLong(palette)) ?: continue
@@ -92,6 +126,16 @@ object DimPalettes {
                 XposedBridge.log("$LOG: dark $name repainted dim, $swapped colours")
             }
         }
+    }
+
+    /** True for light sRGB backgrounds and conservatively true for non-sRGB colours. */
+    private fun isLightColor(color: Long): Boolean {
+        if (color and 0xFFFFFFFFL != 0L) return true
+        val rgb = (color ushr 32).toInt()
+        val r = (rgb ushr 16) and 0xFF
+        val g = (rgb ushr 8) and 0xFF
+        val b = rgb and 0xFF
+        return r + g + b >= 384
     }
 
     /**

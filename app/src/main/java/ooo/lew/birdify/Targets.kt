@@ -49,6 +49,9 @@ object Targets {
     /** The function that builds each timeline item from its stored row. */
     const val ITEM_BUILDER = "itemBuilder"
 
+    /** The function that builds each timeline item directly from a network fragment. */
+    const val NETWORK_ITEM_BUILDER = "networkItemBuilder"
+
     /** TimelinePromotedMetadata's class. */
     const val PROMOTED = "promoted"
 
@@ -56,8 +59,8 @@ object Targets {
     const val LOTTIE_KEY_PATH = "lottieKeyPath"
 
     private val KEYS = listOf(
-        HORIZON_COLORS, X_COLORS, ICON_COMPOSABLE, AVAILABLE_POST, ITEM_BUILDER, PROMOTED,
-        LOTTIE_KEY_PATH,
+        HORIZON_COLORS, X_COLORS, ICON_COMPOSABLE, AVAILABLE_POST, ITEM_BUILDER,
+        NETWORK_ITEM_BUILDER, PROMOTED, LOTTIE_KEY_PATH,
     )
 
     private var found: Map<String, String> = emptyMap()
@@ -130,12 +133,14 @@ object Targets {
                 ""
             }
         }
+        val urtPost by lazy { toStringOf(bridge, "UrtTimelinePost(")?.className }
         put(HORIZON_COLORS) { toStringOf(bridge, "HorizonThemeColors(")?.className }
         put(X_COLORS) { toStringOf(bridge, "XColors(")?.className }
         put(ICON_COMPOSABLE) { iconComposable(bridge)?.descriptor }
         put(AVAILABLE_POST) { toStringOf(bridge, "AvailablePost(")?.className }
         put(PROMOTED) { toStringOf(bridge, "TimelinePromotedMetadata(")?.className }
-        put(ITEM_BUILDER) { itemBuilder(bridge)?.descriptor }
+        put(ITEM_BUILDER) { urtPost?.let { itemBuilder(bridge, it)?.descriptor } }
+        put(NETWORK_ITEM_BUILDER) { urtPost?.let { networkItemBuilder(bridge, it)?.descriptor } }
         put(LOTTIE_KEY_PATH) { toStringOf(bridge, "KeyPath{keys=")?.className }
         return out
     }
@@ -172,34 +177,65 @@ object Targets {
      * X's real instances throw from toString.
      *
      * This initialises the classes toString uses, so call it once X is
-     * running rather than while the package loads. Booleans and ints only.
+     * running rather than while the package loads. Booleans, ints and longs
+     * (such as Compose Color values) are supported.
      */
     fun printedField(owner: Class<*>, label: String, type: Class<*>): Field? = try {
-        val (set, unset) = when (type) {
-            Boolean::class.javaPrimitiveType -> true to false
-            Int::class.javaPrimitiveType -> 0x5EEDB12D to 0
-            else -> throw IllegalArgumentException("cannot probe a ${type.name}")
-        }
-        val printed = Regex("""(\(|, )${Regex.escape(label)}=$set(,|\))""")
         val blank = allocate(owner)
-        if (printed.containsMatchIn(blank.toString())) {
-            log("${owner.name} prints $label=$set while blank")
-            null
-        } else {
-            single(
-                "$label printed by ${owner.name}",
-                owner.declaredFields
-                    .filter { it.type == type && !Modifier.isStatic(it.modifiers) }
-                    .filter { field ->
-                        field.isAccessible = true
-                        field.set(blank, set)
-                        try {
-                            printed.containsMatchIn(blank.toString())
-                        } finally {
-                            field.set(blank, unset)
-                        }
-                    },
-            )
+        val candidates = owner.declaredFields.filter {
+            it.type == type && !Modifier.isStatic(it.modifiers)
+        }
+        when (type) {
+            Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType -> {
+                val (set, unset) = if (type == Boolean::class.javaPrimitiveType) {
+                    true to false
+                } else {
+                    0x5EEDB12D to 0
+                }
+                val printed = Regex("""(\(|, )${Regex.escape(label)}=$set(,|\))""")
+                if (printed.containsMatchIn(blank.toString())) {
+                    log("${owner.name} prints $label=$set while blank")
+                    null
+                } else {
+                    single(
+                        "$label printed by ${owner.name}",
+                        candidates.filter { field ->
+                            field.isAccessible = true
+                            field.set(blank, set)
+                            try {
+                                printed.containsMatchIn(blank.toString())
+                            } finally {
+                                field.set(blank, unset)
+                            }
+                        },
+                    )
+                }
+            }
+            Long::class.javaPrimitiveType -> {
+                // Compose Color values print with commas inside Color(...), so
+                // extract up to the next property label or the closing ")".
+                val valueOf = Regex("""(?:\(|, )${Regex.escape(label)}=(.+?)(?=, [a-zA-Z_]\w*=|\)$)""")
+                val baseline = valueOf.find(blank.toString())?.groupValues?.get(1)
+                if (baseline == null) {
+                    log("${owner.name} does not print $label")
+                    null
+                } else {
+                    val probe = 0xFF123456L shl 32
+                    single(
+                        "$label printed by ${owner.name}",
+                        candidates.filter { field ->
+                            field.isAccessible = true
+                            field.setLong(blank, probe)
+                            try {
+                                valueOf.find(blank.toString())?.groupValues?.get(1) != baseline
+                            } finally {
+                                field.setLong(blank, 0L)
+                            }
+                        },
+                    )
+                }
+            }
+            else -> throw IllegalArgumentException("cannot probe a ${type.name}")
         }
     } catch (t: Throwable) {
         log("$label field unresolvable on ${owner.name}: $t")
@@ -237,21 +273,36 @@ object Targets {
      * The static function taking a stored row and two LinkedHashMaps that
      * constructs UrtTimelinePost. It returns the timeline item interface.
      */
-    private fun itemBuilder(bridge: DexKitBridge): MethodData? {
-        val post = toStringOf(bridge, "UrtTimelinePost(") ?: return null
-        return single(
-            "timeline item builder",
-            bridge.findMethod {
-                matcher {
-                    paramTypes(null, "java.util.LinkedHashMap", "java.util.LinkedHashMap", null)
-                    addInvoke {
-                        declaredClass(post.className)
-                        name("<init>")
-                    }
+    private fun itemBuilder(bridge: DexKitBridge, postClass: String): MethodData? = single(
+        "timeline item builder",
+        bridge.findMethod {
+            matcher {
+                paramTypes(null, "java.util.LinkedHashMap", "java.util.LinkedHashMap", null)
+                addInvoke {
+                    declaredClass(postClass)
+                    name("<init>")
                 }
-            },
-        )
-    }
+            }
+        },
+    )
+
+    /**
+     * The static function building each timeline item directly from a network
+     * GraphQL fragment (used on the fast For You network-page path before
+     * writing to the database). Constructs UrtTimelinePost.
+     */
+    private fun networkItemBuilder(bridge: DexKitBridge, postClass: String): MethodData? = single(
+        "network timeline item builder",
+        bridge.findMethod {
+            matcher {
+                paramTypes(null, null, "long", "java.lang.String", null)
+                addInvoke {
+                    declaredClass(postClass)
+                    name("<init>")
+                }
+            }
+        },
+    )
 
     private fun load(file: File): Map<String, String>? = try {
         if (!file.exists()) null
